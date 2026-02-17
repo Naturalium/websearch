@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""websearch - DuckDuckGo search + Playwright browser page reader.
+
+No API key required. Free and open source.
+
+Search (DuckDuckGo API):
+  websearch "query"                          # text search (default 5 results)
+  websearch "query" -n 10                    # more results
+  websearch "query" --news                   # news search
+  websearch "query" --region kr-kr           # region-specific
+  websearch "query" --json                   # raw JSON output
+
+Fetch page content (Playwright headless Chromium):
+  websearch --fetch URL                      # extract readable text from URL
+  websearch --fetch URL --screenshot /tmp/x.png  # + save screenshot
+"""
+
+import argparse
+import json
+import re
+import sys
+import textwrap
+
+
+def text_search(query, max_results=5, region="wt-wt"):
+    """DuckDuckGo text search via API."""
+    from ddgs import DDGS
+    with DDGS() as ddgs:
+        return list(ddgs.text(query, region=region, max_results=max_results))
+
+
+def news_search(query, max_results=5, region="wt-wt"):
+    """DuckDuckGo news search via API."""
+    from ddgs import DDGS
+    with DDGS() as ddgs:
+        return list(ddgs.news(query, region=region, max_results=max_results))
+
+
+def fetch_page(url, screenshot_path=None):
+    """Fetch a URL with Playwright headless Chromium. Extract readable text."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(
+            user_agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                       "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+        )
+        page.goto(url, wait_until="domcontentloaded", timeout=25000)
+        page.wait_for_timeout(2500)
+
+        if screenshot_path:
+            page.screenshot(path=screenshot_path, full_page=True)
+
+        text = page.evaluate("""() => {
+            const remove = document.querySelectorAll(
+                'script, style, nav, footer, header, aside, '
+                + '[role="navigation"], [role="banner"], '
+                + '[aria-hidden="true"], .cookie-banner, .ad, .ads'
+            );
+            remove.forEach(el => el.remove());
+            return document.body.innerText;
+        }""")
+
+        title = page.title()
+        page_url = page.url
+        browser.close()
+
+    text = re.sub(r"\n\s*\n", "\n\n", text)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = text.strip()
+
+    if len(text) > 12000:
+        text = text[:12000] + "\n\n[... truncated ...]"
+
+    return f"Title: {title}\nURL: {page_url}\n\n{text}"
+
+
+def format_results(results, mode="text"):
+    if not results:
+        return "No results found."
+    lines = []
+    for i, r in enumerate(results, 1):
+        lines.append(f"[{i}] {r.get('title', 'N/A')}")
+        href = r.get("href", r.get("url", "N/A"))
+        lines.append(f"    URL: {href}")
+        body = r.get("body", "")
+        if body:
+            wrapped = textwrap.fill(body, width=80,
+                                    initial_indent="    ",
+                                    subsequent_indent="    ")
+            lines.append(wrapped)
+        if mode == "news":
+            source = r.get("source", "")
+            date = r.get("date", "")
+            if source or date:
+                lines.append(f"    Source: {source} | Date: {date}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description="Web search (DuckDuckGo) + page reader (Playwright). No API key required.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=textwrap.dedent("""\
+            Examples:
+              websearch "python tutorial"                    # text search
+              websearch "latest AI news" --news              # news search
+              websearch "topic" -n 10 --json                 # 10 results as JSON
+              websearch "topic" --region kr-kr               # Korean results
+              websearch --fetch https://example.com          # read page content
+              websearch --fetch URL --screenshot /tmp/s.png  # + screenshot
+        """),
+    )
+    parser.add_argument("query", nargs="?", help="Search query")
+    parser.add_argument("-n", "--max-results", type=int, default=5,
+                        help="Max results (default: 5)")
+    parser.add_argument("--news", action="store_true", help="News search")
+    parser.add_argument("--region", default="wt-wt",
+                        help="Region code (e.g. kr-kr, us-en, jp-jp, wt-wt)")
+    parser.add_argument("--json", action="store_true", help="Output raw JSON")
+    parser.add_argument("--fetch", metavar="URL",
+                        help="Fetch & extract text from a URL (uses Playwright browser)")
+    parser.add_argument("--screenshot", metavar="PATH",
+                        help="Save page screenshot (use with --fetch)")
+
+    args = parser.parse_args()
+
+    if args.fetch:
+        try:
+            text = fetch_page(args.fetch, screenshot_path=args.screenshot)
+            print(text)
+            if args.screenshot:
+                print(f"\nScreenshot saved: {args.screenshot}", file=sys.stderr)
+        except Exception as e:
+            print(f"Fetch error: {e}", file=sys.stderr)
+            sys.exit(1)
+        return
+
+    if not args.query:
+        parser.print_help()
+        sys.exit(1)
+
+    try:
+        if args.news:
+            results = news_search(args.query, args.max_results, args.region)
+            mode = "news"
+        else:
+            results = text_search(args.query, args.max_results, args.region)
+            mode = "text"
+
+        if args.json:
+            print(json.dumps(results, ensure_ascii=False, indent=2))
+        else:
+            print(format_results(results, mode))
+
+    except Exception as e:
+        print(f"Search error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
