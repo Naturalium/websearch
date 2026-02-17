@@ -7,30 +7,34 @@ metadata:
 
 # websearch (OpenClaw Skill)
 
-Search the internet and fetch web page content without any API keys.
+Search the internet and fetch web page content. No API key needed.
 
 ## Commands
 
 ```bash
 # Text search (DuckDuckGo)
-websearch "query"
-websearch "query" -n 10
-websearch "query" --news
-websearch "query" --region kr-kr
-websearch "query" --json
+websearch "query"                          # default 5 results
+websearch "query" -n 10                    # more results
+websearch "query" --news                   # news search
+websearch "query" --region kr-kr           # region-specific
+websearch "query" --json                   # JSON output
 
 # Fetch & read a web page (Playwright Chromium)
-websearch --fetch URL
+websearch --fetch URL                      # extract readable text
 websearch --fetch URL --screenshot /tmp/shot.png
 ```
 
 ## When to use
 
-- **Search**: Use `websearch "query"` for general web searches.
-- **Fetch**: Use `websearch --fetch URL` when a user provides a URL or when you need to read the actual content of a web page (e.g., YouTube view count, article text, API response).
-- **News**: Use `websearch "query" --news` for time-sensitive news queries.
+| Situation | Command |
+|-----------|---------|
+| General web search | `websearch "query"` |
+| Time-sensitive news | `websearch "query" --news` |
+| User provides a URL | `websearch --fetch URL` |
+| Need actual page content (view counts, article text, API responses) | `websearch --fetch URL` |
 
-## Important
+## Setup
 
-- The built-in `web_search` tool is **DISABLED**. Always use the `websearch` CLI via the `exec` tool instead.
-- When a user provides a URL, **always use `--fetch`** to read the page content directly.
+1. Install websearch CLI: `bash install.sh` (from the [repo](https://github.com/Naturalium/websearch))
+2. Copy this `SKILL.md` to your OpenClaw skills directory
+3. Reference `websearch` in your agent's TOOLS.md or system prompt
