@@ -66,13 +66,78 @@ Launches headless Chromium, waits for JS rendering, removes nav/ads/scripts, and
 | `--fetch URL` | Fetch & extract text from URL |
 | `--screenshot PATH` | Save screenshot (with `--fetch`) |
 
-## AI Agent Integration
+## OpenClaw Integration
 
-websearch works well as a tool for AI agents (LLM tool-calling).
+[OpenClaw](https://openclaw.io) is a self-hosted AI agent platform. websearch gives your OpenClaw agent free, unlimited web access without any API key (no Brave, Perplexity, or Grok subscription needed).
 
-An example [OpenClaw](https://openclaw.io) skill definition is included in [`SKILL.md`](SKILL.md).
+### 1. Install the skill
 
-For other agent frameworks, call `websearch` as a subprocess and parse stdout.
+```bash
+# Find your OpenClaw skills directory
+SKILLS_DIR=$(dirname "$(which openclaw 2>/dev/null || echo "$HOME/.npm-global/lib/node_modules/openclaw")")/lib/node_modules/openclaw/skills
+
+# Copy the skill
+mkdir -p "$SKILLS_DIR/websearch"
+cp SKILL.md "$SKILLS_DIR/websearch/SKILL.md"
+```
+
+Verify:
+```bash
+npx openclaw skills list
+# websearch should appear as "ready"
+```
+
+### 2. Disable the built-in web_search (optional)
+
+OpenClaw's built-in `web_search` requires a paid API (Brave/Perplexity/Grok). Since websearch replaces it for free, you can disable it:
+
+```bash
+npx openclaw config set tools.web.search.enabled false
+```
+
+### 3. Add to your TOOLS.md
+
+Create or edit `TOOLS.md` in your OpenClaw workspace directory. This tells the agent how and when to use websearch.
+
+Copy the contents of [`TOOLS.example.md`](TOOLS.example.md) into your `TOOLS.md`:
+
+```bash
+cat TOOLS.example.md >> /path/to/your/workspace/TOOLS.md
+```
+
+### 4. Restart and test
+
+```bash
+# Restart the gateway
+systemctl --user restart openclaw-gateway
+
+# Or if running manually
+npx openclaw gateway
+```
+
+Ask your agent something like "오늘 비트코인 시세 알려줘" or "what's trending on GitHub today" - it will use websearch automatically.
+
+### How it works with OpenClaw
+
+```
+User message → OpenClaw Agent → exec tool → websearch CLI → DuckDuckGo / Playwright
+                                                ↓
+                                         stdout (text results)
+                                                ↓
+                                    Agent reads and responds
+```
+
+The agent calls `websearch` via the `exec` tool, reads the stdout output, and uses it to answer. No special tool registration needed - it works through the standard shell command interface.
+
+## Other Agent Frameworks
+
+websearch is a simple CLI that reads from arguments and writes to stdout, so it works with any agent framework that supports shell commands:
+
+```python
+import subprocess
+result = subprocess.run(["websearch", "query"], capture_output=True, text=True)
+print(result.stdout)
+```
 
 ## How it works
 
